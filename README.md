@@ -38,6 +38,18 @@ mvn package
 java -jar target/procesamiento-transacciones-pago-1.0-SNAPSHOT.jar
 ```
 
+## Analizar solo el log (sin simular)
+
+Corre únicamente el análisis de invariantes con regex sobre un log que ya existe, sin pisarlo.
+Sirve para editar `logs/transiciones.log` a mano y ver cómo responde el análisis:
+
+```bash
+mvn compile exec:java -Dmain.class=tp.AnalyzeLog
+mvn compile exec:java -Dmain.class=tp.AnalyzeLog -Dexec.args="logs/otro.log"
+```
+
+Muestra lo mismo que `Main`: la cantidad de cada invariante y el sobrante del log.
+
 ## Tests
 
 ```bash

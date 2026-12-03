@@ -89,6 +89,17 @@ class InvariantAnalyzerTest {
     }
 
     @Test
+    void unaTransicionMetidaAMansoNoCortaElAnalisis() throws IOException {
+        // Log editado a mano: un T5 suelto, un T15 que no existe en la red y una línea sin transición.
+        // El análisis se completa igual y lo que no encaja queda en el sobrante para revisarlo.
+        InvariantReport r = analyze(
+                "Admision;T0", "Tarjeta;T5", "Tarjeta;T1", "Tarjeta;T2", "Tarjeta;T3", "Liquidacion-1;T9",
+                "X;T15", "linea cualquiera",
+                "Admision;T0", "AltoRiesgo;T4", "AltoRiesgo;T5", "Liquidacion-2;T9");
+        assertCounts(r, 1, 1, 0, "T5T15");
+    }
+
+    @Test
     void sinInvariantesNoSePuedeAnalizar() {
         assertThrows(IllegalArgumentException.class, () -> new InvariantAnalyzer(java.util.List.of()));
     }
