@@ -3,19 +3,22 @@ package tp;
 import java.util.Arrays;
 import java.util.List;
 
-/*
- Red de Petri temporal genérica: no sabe nada de la red de pagos, todo sale de NetConfig.
 
- Contrato con el Monitor: todos los métodos se llaman con el mutex del monitor tomado,
- por eso no hay sincronización propia (igual que Queues).
-
-   isEnable(t)     t tiene marcado suficiente y, si es temporal, ya está en su ventana [α, ∞)
-   vectorEnable()  sensibilizadas solo por marcado (sin mirar el tiempo)
-   timeToWait(t)   ms que faltan para que t entre en su ventana; > 0 solo si t tiene marcado
-                   y todavía no pasó α, 0 en cualquier otro caso
-   isFinished()    ya se disparó targetInvariants veces la transición de cierre
-*/
-
+/**
+ * Red de Petri temporal genérica: no sabe nada de la red de pagos, todo sale de NetConfig.
+ *
+ * <p>Contrato con el Monitor: todos los métodos se llaman con el mutex del monitor tomado,
+ * por eso no hay sincronización propia (igual que Queues).
+ *
+ * <p>Consultas principales sobre el estado de la red:
+ * <ul>
+ *   <li>{@link #vectorEnable()}: sensibilizadas solo por marcado, sin mirar el tiempo (Vs).</li>
+ *   <li>{@link #isEnable(int)}: marcado suficiente y, si es temporal, ya está en su ventana [α, ∞).</li>
+ *   <li>{@link #timeToWait(int)}: ms que faltan para entrar en la ventana. Es mayor que 0 solo si
+ *       tiene marcado y todavía no pasó α; en cualquier otro caso es 0.</li>
+ *   <li>{@link #isFinished()}: ya se disparó {@code targetInvariants} veces la transición de cierre.</li>
+ * </ul>
+ */
 public final class PetriNet {
 
     private final int[][] pre;
@@ -28,6 +31,12 @@ public final class PetriNet {
     private final int targetInvariants;
     private int completedInvariants;
 
+    /**
+     * Crea la red en el marcado inicial de {@code cfg}, que ya tiene que cumplir los invariantes de plaza.
+     *
+     * @param cfg Configuración de la red.
+     * @throws PlaceInvariantException si el marcado inicial viola algún invariante de plaza.
+     */
     public PetriNet(NetConfig cfg) {
         this.pre = cfg.getPre();                 // los getters ya devuelven copias
         this.post = cfg.getPost();
@@ -39,19 +48,26 @@ public final class PetriNet {
         this.targetInvariants = cfg.getTargetInvariants();
         this.completedInvariants = 0;
 
-        checkPlaceInvariants();                  // el marcado inicial también tiene que cumplirlos
+        checkPlaceInvariants();                  // falla rápido: una configuración mal cargada se detecta acá, no en el primer disparo
 
         // Las que arrancan sensibilizadas empiezan a contar su α desde ahora
         updateEnabledSince(new boolean[getTransitionCount()], -1);
     }
 
-    // t se puede disparar ya: marcado suficiente y, si es temporal, dentro de la ventana
+    /**
+     * Indica si {@code t} se puede disparar ya: tiene marcado suficiente y, si es temporal,
+     * cumplió su α.
+     */
     public boolean isEnable(int t) {
         checkTransition(t);
         return isMarkingEnabled(t) && timed.inWindow(t, now());
     }
 
-    // Dispara t: M' = M - pre[.][t] + post[.][t]
+    /**
+     * Dispara la transición indicada actualizando el marcado: M' = M - pre[.][t] + post[.][t].
+     *
+     * @throws IllegalStateException si la transición no tiene tokens suficientes o aún no cumplió su α.
+     */
     public void fire(int t) {
         if (!isEnable(t)) {
             throw new IllegalStateException("T" + t + " no está habilitada (marcado " + Arrays.toString(marking) + ")");
@@ -69,7 +85,12 @@ public final class PetriNet {
         updateEnabledSince(before, t);
     }
 
-    // Requisito 12: se llama después de cada disparo
+    /**
+     * Verifica que el marcado actual cumpla todos los invariantes de plaza (requisito 12).
+     *
+     * @throws PlaceInvariantException si alguno no se cumple; el mensaje incluye la ecuación
+     *         violada y el marcado.
+     */
     public void checkPlaceInvariants() {
         for (PlaceInvariant inv : placeInvariants) {
             if (!inv.holds(marking)) {
@@ -79,7 +100,10 @@ public final class PetriNet {
         }
     }
 
-    // Vs: vs[t] == true si t tiene marcado suficiente (no mira el tiempo)
+    /**
+     * Calcula Vs, la sensibilización solo por marcado (el tiempo no se mira: una transición
+     * temporal con tokens pero antes de su α figura como sensibilizada).
+     */
     public boolean[] vectorEnable() {
         boolean[] vs = new boolean[getTransitionCount()];
         for (int t = 0; t < vs.length; t++) {
@@ -88,7 +112,6 @@ public final class PetriNet {
         return vs;
     }
 
-    // ms que le faltan a t para entrar en su ventana de tiempo (0 si no tiene marcado o ya está en la ventana)
     public long timeToWait(int t) {
         checkTransition(t);
         if (!isMarkingEnabled(t)) {
@@ -117,8 +140,6 @@ public final class PetriNet {
         return completedInvariants;
     }
 
-    // ----------------------------------------------------------------------------------------
-
     private boolean isMarkingEnabled(int t) {
         for (int p = 0; p < marking.length; p++) {
             if (marking[p] < pre[p][t]) {
@@ -128,13 +149,18 @@ public final class PetriNet {
         return true;
     }
 
-    /*
-     Actualiza desde cuándo está sensibilizada cada transición, comparando con antes del disparo:
-       - recién sensibilizada                          -> arranca a contar α ahora
-       - la que se acaba de disparar y sigue sensibilizada -> nueva sensibilización, reinicia α
-       - dejó de estar sensibilizada                   -> se borra la marca de tiempo
-       - seguía sensibilizada y no se disparó          -> no se toca (conserva lo que ya esperó)
-    */
+    /**
+     * Actualiza desde cuándo está sensibilizada cada transición, comparando con el estado previo:
+     * <ul>
+     *   <li>recién sensibilizada: arranca a contar α ahora</li>
+     *   <li>la que se acaba de disparar y sigue sensibilizada: es una sensibilización nueva, reinicia α</li>
+     *   <li>dejó de estar sensibilizada: se borra la marca de tiempo</li>
+     *   <li>seguía sensibilizada y no se disparó: no se toca (conserva lo que ya esperó)</li>
+     * </ul>
+     *
+     * @param before Vector de sensibilización por marcado previo al disparo.
+     * @param fired  Índice de la transición disparada, o {@code -1} en la inicialización.
+     */
     private void updateEnabledSince(boolean[] before, int fired) {
         long now = now();
         boolean[] after = vectorEnable();
@@ -153,7 +179,8 @@ public final class PetriNet {
         }
     }
 
-    // Reloj monotónico en ms (no salta si cambia la hora del sistema)
+    // nanoTime y no currentTimeMillis: el reloj monotónico no salta si cambia la hora del
+    // sistema. Resolución de 1 ms.
     private static long now() {
         return System.nanoTime() / 1_000_000L;
     }

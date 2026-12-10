@@ -17,11 +17,12 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * Valida los T-invariantes de un log de transiciones con UNA sola expresion regular.
+ * Valida los T-invariantes de un log de transiciones con una única expresión regular,
+ * conservando los números de línea originales para reportar entradas incoherentes.
  *
- * COMANDO EN TERMINAL: java ValidateInvariants.java logs/transiciones_aleatoria_1.txt
+ * <p>Ejecución por terminal (desde la raíz del proyecto):
+ * {@code java src/tp/ValidateInvariants.java logs/transiciones_aleatoria_1.txt}
  */
-
 public class ValidateInvariants {
 
     private static final Pattern INVARIANTS_REGEX = Pattern.compile(
@@ -36,7 +37,7 @@ public class ValidateInvariants {
     /**
      * Para cada transicion, las transiciones que pueden haber disparado justo antes dentro
      * del mismo invariante (T0 no tiene: abre un invariante nuevo). Refleja los caminos de
-     * INVARIANTS_REGEX; si se cambia uno, hay que cambiar el otro.
+     * {@link #INVARIANTS_REGEX}; si se cambia uno, hay que actualizar el otro.
      */
     private static final Map<String, List<String>> PREVIOUS_IN_PATH = Map.of(
             "T1", List.of("T0"),
@@ -51,6 +52,8 @@ public class ValidateInvariants {
 
     private static final String DEFAULT_LOG_NAME = "transiciones.log";
 
+    // Cada transición elegida es exclusiva de un único invariante y representa su paso final
+    // antes del join (T9), por lo que su frecuencia total en el log coincide con la del flujo.
     private static final Map<String, String> TYPE_BY_TRANSITION = new LinkedHashMap<>();
 
     static {
@@ -67,7 +70,7 @@ public class ValidateInvariants {
     private record Result(List<LogEntry> remaining, int total, int iterations) {
     }
 
-    /** Busca DEFAULT_LOG_NAME desde el directorio de trabajo; gana el que este mas cerca de la raiz. */
+    /** Busca DEFAULT_LOG_NAME desde el directorio de trabajo; gana el que este más cerca de la raíz. */
     private static Path findDefaultLog() throws IOException {
 
         Path root = Path.of("").toAbsolutePath();
@@ -95,6 +98,11 @@ public class ValidateInvariants {
         return entries;
     }
 
+    /**
+     * Elimina iterativamente los invariantes completos en pasadas por lotes (marcando caracteres
+     * consumidos en lugar de cortar el String en cada match) para preservar el mapeo hacia los
+     * {@link LogEntry} y sus números de línea originales.
+     */
     private static Result validate(List<LogEntry> entries) {
 
         List<LogEntry> remaining = new ArrayList<>(entries);

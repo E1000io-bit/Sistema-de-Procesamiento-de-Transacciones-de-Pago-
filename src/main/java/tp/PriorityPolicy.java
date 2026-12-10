@@ -1,11 +1,20 @@
 package tp;
 import java.util.Random;
 
+/**
+ * Política con prioridades: intenta elegir la transición de mayor prioridad entre las
+ * candidatas y desempata al azar si ninguna tiene prioridad definida.
+ */
 public class PriorityPolicy implements Policy {
 
-    private final int[] priorityOrder;   // transiciones priorizadas, de mayor a menor prioridad (ej: {4})
+    private final int[] priorityOrder;
     private final Random random;
 
+    /**
+     * @param priorityOrder Índices (0-based) ordenados de mayor a menor prioridad. No hace falta
+     *                      incluir todas las transiciones: las ausentes compiten al azar si
+     *                      ninguna prioritaria está habilitada.
+     */
     public PriorityPolicy(int[] priorityOrder) {
         this.priorityOrder = priorityOrder.clone();
         this.random = new Random();

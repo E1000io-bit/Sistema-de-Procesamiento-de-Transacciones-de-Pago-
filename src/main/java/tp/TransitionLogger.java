@@ -3,13 +3,19 @@ package tp;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.lang.reflect.Array;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Logger estático de la simulación: registra la secuencia de disparos para verificar invariantes
+ * y contabiliza las decisiones tomadas cuando hay conflictos (2 o más transiciones candidatas).
+ *
+ * <p>No tiene sincronización propia: {@link #record(int, String)} y
+ * {@link #writeDecision(boolean[], int)} deben llamarse siempre bajo el mutex del monitor.
+ */
 public class TransitionLogger {
 
     private static BufferedWriter invariantsWriter;
@@ -20,13 +26,24 @@ public class TransitionLogger {
 
     private TransitionLogger() {}
 
-    // Versión corta (la usan los tests): el log de decisiones va a decisiones.log en el mismo directorio
+    /**
+     * Sobrecarga pensada para tests: usa {@code "decisiones.log"} e inicializa los contadores
+     * de conflicto bajo demanda.
+     */
     public static void init(Path outputDirectory, String resultsLog) throws IOException {
         init(outputDirectory, resultsLog, "decisiones.log", 0);
     }
 
-    // Crea (o pisa) los archivos del log
+    /**
+     * Crea (o pisa) los archivos de salida de la corrida.
+     *
+     * @param outputDirectory   Carpeta destino donde se guardarán ambos logs.
+     * @param resultsLog        Nombre del archivo con la traza de disparos.
+     * @param decisionsLog      Nombre del archivo con el resumen de conflictos.
+     * @param transitionsAmount Cantidad de transiciones de la red.
+     */
     public static void init(Path outputDirectory, String resultsLog, String decisionsLog, int transitionsAmount) throws IOException {
+
         Files.createDirectories(outputDirectory);
 
         vecesCandidata = new int[transitionsAmount];
@@ -42,13 +59,11 @@ public class TransitionLogger {
         decisionsWriter = Files.newBufferedWriter(outputDirectory.resolve(decisionsLog), StandardCharsets.UTF_8);
     }
 
-    /** Escribe la línea de los invariantes */
+    /** Escribe la línea de los invariantes. */
     public static void record(int transition, String threadName) throws IOException {
-
         if (invariantsWriter == null) {
             throw new IllegalStateException("TransitionLogger no inicializado: llamar a TransitionLogger.init(...) primero");
         }
-
         writeInvariant(transition, threadName);
     }
 
@@ -74,10 +89,14 @@ public class TransitionLogger {
      * Cuenta una decisión de la política: wakeable = m (candidatas) y next = la elegida.
      * La llama el monitor con el mutex tomado y ANTES de awake(next): después del awake el
      * mutex ya es del hilo despertado y dos hilos tocarían los contadores a la vez.
+     *
+     * @param wakeable Vector de candidatas ({@code m = Vs AND Vc}).
+     * @param next     Índice de la transición elegida por la política.
      */
     public static void writeDecision(boolean[] wakeable, int next) {
  
         List<Integer> candidates = new ArrayList<>();
+
         for (int t = 0; t < wakeable.length; t++) {
             if (wakeable[t]) {
                 candidates.add(t);
@@ -96,7 +115,11 @@ public class TransitionLogger {
 
     }
 
-
+    /**
+     * Escribe el resumen final de conflictos en {@code decisionsLog}.
+     * Toma {@code sequence[1]} porque en cada invariante de transición la segunda transición
+     * es la que compite en el punto de conflicto (P1).
+     */
     public static void decisionsResult(NetConfig netConfig) {
 
         List<TransitionInvariant> invariants = netConfig.getTransitionInvariants();
@@ -110,13 +133,11 @@ public class TransitionLogger {
         return nombre + " candidato: " + vecesCandidata[transicion] + ", elegido: " + vecesElegida[transicion];
     }
 
-    // ----------------------------------------------------------------------------------------
-    /* Privados: siempre se ejecutan con el monitor Logger.class ya tomado */
+    // Privados: siempre se ejecutan con el monitor Logger.class ya tomado
+
     private static void writeInvariant(int transition, String threadName) {
 
-        String line = String.join(";",
-                threadName,
-                "T" + Integer.toString(transition));
+        String line = String.join(";", threadName, "T" + Integer.toString(transition));
 
         write(invariantsWriter, line);
     }
@@ -135,11 +156,4 @@ public class TransitionLogger {
             throw new UncheckedIOException("No se pudo escribir en el archivo de rastreo", e);
         }
     }
-
-
-
-
-    /** private static String nullToEmpty(String value) {
-        return value == null ? "" : value;
-    } */
 }

@@ -7,6 +7,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+/**
+ * Punto de entrada de la simulación de la red de Petri.
+ *
+ * <p>Uso desde la terminal: {@code java tp.Main [aleatoria|priorizada]} (por defecto usa {@code aleatoria}).
+ */
 public class Main {
 
     private static final Path LOG_DIR = Path.of("logs");
@@ -15,10 +20,7 @@ public class Main {
 
     public static void main(String[] args) throws IOException {
         // Si no se pasa ningún argumento, se usa la política aleatoria
-        String policyName = "priorizada";
-        if (args.length > 0) {
-            policyName = args[0];
-        }
+        String policyName = args.length > 0 ? args[0] : "aleatoria";
 
         // 1. Red, política, log y monitor
         NetConfig cfg = NetConfig.paymentServiceProvider();
@@ -33,6 +35,7 @@ public class Main {
         List<Thread> threads = startWorkers(monitor);
         joinAll(threads);
         long elapsedMs = (System.nanoTime() - start) / 1_000_000;
+
         // Primero se escriben las decisiones y se cierran los dos logs: el análisis lee
         // transiciones.log y necesita que el BufferedWriter ya haya volcado todo al archivo
         TransitionLogger.decisionsResult(cfg);
@@ -58,7 +61,7 @@ public class Main {
 
     /**
      * Crea y arranca los 9 hilos: uno antes del conflicto, uno por cada flujo y tres después
-     * del join en P9. El nombre de cada Thread es el que queda registrado en el log.
+     * del join en P9. El nombre de cada {@link Thread} es el que queda registrado en el log.
      */
     private static List<Thread> startWorkers(MonitorInterface m) {
         List<Thread> threads = new ArrayList<>();
@@ -75,7 +78,6 @@ public class Main {
         return threads;
     }
 
-    /** Espera a que terminen todos los hilos. */
     private static void joinAll(List<Thread> threads) {
         for (Thread t : threads) {
             try {

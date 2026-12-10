@@ -4,22 +4,34 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+/**
+ * Resultado del análisis de invariantes de transición generado por {@link InvariantAnalyzer}.
+ */
 public class InvariantReport {
 
-    private final Map<String, Integer> countByInvariant;   // en el orden de NetConfig
+    private final Map<String, Integer> countByInvariant;   // conserva el orden de NetConfig
     private final String leftover;
 
+    /**
+     * @param counts   Cantidad de ciclos completos por nombre de invariante.
+     * @param leftover Cadena residual con las transiciones que no cerraron ningún invariante
+     *                 ({@code ""} si toda la traza quedó cubierta).
+     */
     public InvariantReport(Map<String, Integer> counts, String leftover) {
         this.countByInvariant = Collections.unmodifiableMap(new LinkedHashMap<>(counts));
         this.leftover = leftover;
     }
 
-    // Cantidad de veces que se completó el invariante con ese nombre (0 si no existe)
+    /**
+     * @return Cantidad de veces que se completó el invariante {@code name} (0 si no existe).
+     */
     public int getCount(String name) {
         return countByInvariant.getOrDefault(name, 0);
     }
 
-    // Total de invariantes completos, de todos los tipos
+    /**
+     * @return Suma de todos los invariantes completados, sin distinguir tipo.
+     */
     public int getTotal() {
         int total = 0;
         for (int c : countByInvariant.values()) {
@@ -28,12 +40,17 @@ public class InvariantReport {
         return total;
     }
 
-    // Lo que quedó del log sin formar invariantes completos (ej. "T0T0T1T2")
+    /**
+     * @return Transiciones sueltas que quedaron sin formar ciclos completos (ej. {@code "T0T0T1T2"}),
+     *         o {@code ""} si no sobró ninguna.
+     */
     public String getLeftover() {
         return leftover;
     }
 
-    // Una línea por invariante, con cantidad y porcentaje sobre el total (para el req. 8)
+    /**
+     * Formatea un resumen con la cantidad y el porcentaje de participación de cada invariante (req. 8).
+     */
     @Override
     public String toString() {
         int total = getTotal();

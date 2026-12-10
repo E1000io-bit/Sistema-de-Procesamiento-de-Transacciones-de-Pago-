@@ -2,13 +2,15 @@ package tp;
 
 import java.nio.file.Path;
 
-/*
- Corre solo el análisis de invariantes con regex sobre un log que ya existe (no simula ni pisa el log).
-
- Uso:
-   mvn compile exec:java -Dmain.class=tp.AnalyzeLog
-   mvn compile exec:java -Dmain.class=tp.AnalyzeLog -Dexec.args="logs/otro.log"
-*/
+/**
+ * Corre solo el análisis de invariantes con regex sobre un log que ya existe (no simula ni pisa el log).
+ *
+ * <p>Uso desde la terminal:
+ * <pre>
+ *   mvn compile exec:java -Dmain.class=tp.AnalyzeLog
+ *   mvn compile exec:java -Dmain.class=tp.AnalyzeLog -Dexec.args="logs/otro.log"
+ * </pre>
+ */
 public class AnalyzeLog {
 
     public static void main(String[] args) {
