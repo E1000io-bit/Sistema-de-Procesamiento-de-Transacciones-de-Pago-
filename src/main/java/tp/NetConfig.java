@@ -5,20 +5,19 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
-/*
- Todo lo específico de la red de la Figura 1: matrices pre/post, marcado inicial, tiempos α,
- invariantes de plaza y de transición, transición de cierre, objetivo y prioridades.
-
- Cambiar de red = escribir otra fábrica como paymentServiceProvider() (y sus Worker).
- Monitor, PetriNet y Queues no cambian.
-
- Convención de las matrices: pre[p][t] / post[p][t] (fila = plaza, columna = transición).
-   pre[p][t]  = tokens que t saca de p al dispararse
-   post[p][t] = tokens que t pone en p al dispararse
- La matriz de incidencia es W = post - pre.
-
- Los getters devuelven copias: nadie puede cambiar la red desde afuera.
-*/
+/**
+ * Todo lo específico de la red de la Figura 1: matrices pre/post, marcado inicial, tiempos α,
+ * invariantes de plaza y de transición, transición de cierre, objetivo y prioridades.
+ *
+ * <p>Cambiar de red = escribir otra fábrica como {@link #paymentServiceProvider()} (y sus
+ * Workers). Monitor, PetriNet y Queues no cambian.
+ *
+ * <p>Convención de las matrices: pre[p][t] / post[p][t] (fila = plaza, columna = transición).
+ * pre[p][t] son los tokens que t saca de p al dispararse y post[p][t] los que pone en p.
+ * La matriz de incidencia es W = post - pre.
+ *
+ * <p>Los getters devuelven copias: nadie puede cambiar la red desde afuera.
+ */
 
 public class NetConfig {
 
@@ -32,7 +31,24 @@ public class NetConfig {
     private final int targetInvariants;               // cuántos invariantes completar (200)
     private final int[] priorityOrder;                // para PriorityPolicy, de mayor a menor
 
-    // Package-private (no private) para que los tests puedan armar redes chicas o con otros tiempos
+    /**
+     * Construye y valida una configuración inmutable de la red.
+     * Package-private (no private) para que los tests puedan armar redes chicas o con otros tiempos
+     *
+     * @param pre                  Matriz de incidencia previa [plazas][transiciones].
+     * @param post                 Matriz de incidencia posterior [plazas][transiciones].
+     * @param initialMarking       Tokens iniciales por plaza; su longitud fija la cantidad de plazas.
+     * @param alpha                Tiempo de sensibilización en ms por transición (0 = inmediata);
+     *                             su longitud fija la cantidad de transiciones.
+     * @param placeInvariants      Ecuaciones de conservación de tokens a verificar durante la corrida.
+     * @param transitionInvariants Secuencias de disparo que cierran ciclos completos.
+     * @param completionTransition Índice (0-based) de la transición cuyo disparo cuenta como un
+     *                             invariante completado.
+     * @param targetInvariants     Cantidad total de invariantes completos a alcanzar antes de detener
+     *                             la simulación (debe ser > 0).
+     * @param priorityOrder        Índices de transiciones ordenados de mayor a menor prioridad para
+     *                             desempatar conflictos.
+     */
     NetConfig(int[][] pre, int[][] post, int[] initialMarking, long[] alpha,
               List<PlaceInvariant> placeInvariants, List<TransitionInvariant> transitionInvariants,
               int completionTransition, int targetInvariants, int[] priorityOrder) {
@@ -64,20 +80,21 @@ public class NetConfig {
         this.priorityOrder = priorityOrder.clone();
     }
 
-    /*
-     Red de la Figura 1 (10 plazas, 10 transiciones):
-
-       T0: P0           -> P1             admisión
-       T1: P1 + P7      -> P2             tarjeta: toma el gateway
-       T2: P2           -> P3             tarjeta: autorización        (temporal)
-       T3: P3           -> P7 + P9        tarjeta: captura, libera     (temporal)
-       T4: P1 + P7 + P8 -> P4             alto riesgo: toma gateway y antifraude
-       T5: P4           -> P7 + P8 + P9   alto riesgo: scoring, libera (temporal)
-       T6: P1 + P8      -> P5             transferencia: toma antifraude
-       T7: P5           -> P6             transferencia: valida cuenta (temporal)
-       T8: P6           -> P8 + P9        transferencia: ejecuta, libera (temporal)
-       T9: P9           -> P0             liquidación / cierre
-    */
+    /**
+     *  Red de la Figura 1 (10 plazas, 10 transiciones):
+     * <pre>
+     *      T0: P0           -> P1             admisión
+     *      T1: P1 + P7      -> P2             tarjeta: toma el gateway
+     *      T2: P2           -> P3             tarjeta: autorización        (temporal)
+     *      T3: P3           -> P7 + P9        tarjeta: captura, libera     (temporal)
+     *      T4: P1 + P7 + P8 -> P4             alto riesgo: toma gateway y antifraude
+     *      T5: P4           -> P7 + P8 + P9   alto riesgo: scoring, libera (temporal)
+     *      T6: P1 + P8      -> P5             transferencia: toma antifraude
+     *      T7: P5           -> P6             transferencia: valida cuenta (temporal)
+     *      T8: P6           -> P8 + P9        transferencia: ejecuta, libera (temporal)
+     *      T9: P9           -> P0             liquidación / cierre
+     * </pre>
+     */
     public static NetConfig paymentServiceProvider() {
         //                T0 T1 T2 T3 T4 T5 T6 T7 T8 T9
         int[][] pre = {
@@ -106,7 +123,7 @@ public class NetConfig {
                 /* P9 */ { 0, 0, 0, 1, 0, 1, 0, 0, 1, 0 },
         };
 
-        //                     P0 P1 P2 P3 P4 P5 P6 P7 P8 P9
+        //                      P0 P1 P2 P3 P4 P5 P6 P7 P8 P9
         int[] initialMarking = { 3, 0, 0, 0, 0, 0, 0, 1, 1, 0 };
 
         // α en ms. Temporales: T2, T3, T5, T7, T8 (los valores los elige el grupo)
@@ -172,8 +189,16 @@ public class NetConfig {
         return priorityOrder.clone();
     }
 
-    // ----------------------------------------------------------------------------------------
-
+    /**
+     * Valida que una matriz (pre o post) tenga el tamaño de la red y ningún peso negativo.
+     * Se llama desde el constructor para fallar al armar la red y no más tarde
+     * con un ArrayIndexOutOfBoundsException o un marcado incorrecto en medio de la simulación.
+     *
+     * @param name        Nombre de la matriz ("pre" o "post") para mensajes de error.
+     * @param m           Matriz a validar.
+     * @param places      Cantidad esperada de filas.
+     * @param transitions Cantidad esperada de columnas.
+     */
     private static void checkMatrix(String name, int[][] m, int places, int transitions) {
         if (m.length != places) {
             throw new IllegalArgumentException(name + " tiene " + m.length + " filas y hay " + places + " plazas");

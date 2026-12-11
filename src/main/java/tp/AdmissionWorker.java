@@ -1,7 +1,7 @@
 package tp;
 
+/** Hilo de admisión: dispara T0 antes del punto de conflicto en P1. */
 public class AdmissionWorker extends Worker{
-    //Antes del conflicto en P1
 
     private static final int[] SEQUENCE = {0};
 
@@ -11,6 +11,6 @@ public class AdmissionWorker extends Worker{
 
     @Override
     protected int[] getSequence(){
-        return SEQUENCE.clone(); // copia: nadie puede cambiar la secuencia desde afuera
+        return SEQUENCE.clone();
     }
 }

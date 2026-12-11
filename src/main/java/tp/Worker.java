@@ -1,10 +1,10 @@
 package tp;
 
-/*
- Hilo de la simulación. run() es igual para todos (template method): repite la secuencia
- de transiciones que da getSequence() hasta que fireTransition devuelve false, que significa
- que la simulación terminó (req. 3). Cada subclase solo define su secuencia.
-*/
+/**
+ * Hilo de la simulación (Template Method): repite en bucle la secuencia de transiciones de
+ * {@link #getSequence()} hasta que {@link MonitorInterface#fireTransition(int)} devuelve
+ * {@code false}, indicando que la simulación terminó (req. 3). Cada subclase solo define su secuencia.
+ */
 public abstract class Worker implements Runnable{
 
     private final MonitorInterface monitor;
@@ -13,6 +13,9 @@ public abstract class Worker implements Runnable{
         this.monitor = monitor;
     }
 
+    /**
+     * @return Índices (0-based) de las transiciones que este hilo dispara en cada ciclo.
+     */
     protected abstract int[] getSequence();
 
     @Override

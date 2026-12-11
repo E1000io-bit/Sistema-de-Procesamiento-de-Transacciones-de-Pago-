@@ -2,19 +2,22 @@ package tp;
 
 import java.util.concurrent.Semaphore;
 
-
-/*
- Colas de espera del monitor: una cola (semáforo en 0) por transición.
- Contrato: register(), awake(), someOneThere() y awakeAll() se llaman siempre con el mutex del monitor tomado,
-           por eso waiting[] no necesita sincronización propia.
- Solo await() se llama sin el mutex (el hilo ya lo soltó y se bloquea aquí).
-*/
-
+/**
+ * Colas de espera del monitor: un semáforo justo (iniciado en 0) por cada transición.
+ *
+ * <p>Contrato de concurrencia: {@link #register(int)}, {@link #awake(int)},
+ * {@link #someOneThere()} y {@link #awakeAll()} deben llamarse siempre con el mutex del
+ * monitor tomado, por lo que {@code waiting[]} no requiere sincronización propia.
+ * Solo {@link #await(int)} se invoca sin el mutex (una vez que el hilo ya lo soltó).
+ */
 public class Queues {
 
     private final Semaphore[] queues;
     private final int[] waiting;
 
+    /**
+     * @param transitions Cantidad total de transiciones de la red (índices 0-based).
+     */
     public Queues(int transitions) {
         this.queues = new Semaphore[transitions];
         this.waiting = new int[transitions];
@@ -23,18 +26,27 @@ public class Queues {
         }
     }
 
-    // Anota al hilo como esperando en t. Se hace con el mutex tomado, antes de soltarlo
+    /**
+     * Registra al hilo como esperando en {@code t}. Debe llamarse con el mutex tomado,
+     * antes de soltarlo para ir a {@link #await(int)}.
+     */
     public void register(int t) {
         waiting[t]++;
     }
 
-    /* Bloquea el hilo en la cola de t. Se llama después de soltar el mutex.
-        Si awake(t) ya ocurrió, el permiso quedó guardado en el semáforo y no se bloquea (no hay wakeup perdido) */
+    /**
+     * Bloquea al hilo en la cola de {@code t} (debe llamarse ya sin el mutex).
+     *
+     * <p>Evita <i>lost wakeups</i>: si {@link #awake(int)} ocurre entre la liberación del mutex
+     * y esta llamada, el permiso queda guardado en el semáforo y el hilo continúa sin bloquearse.
+     */
     public void await(int t) {
         queues[t].acquireUninterruptibly();
     }
 
-    // Despierta a 1 hilo de la cola de t y lo saca de waiting
+    /**
+     * @throws IllegalStateException si no hay hilos registrados esperando en {@code t}.
+     */
     public void awake(int t) {
         if (waiting[t] <= 0) {
             throw new IllegalStateException("awake(" + t + ") sin hilos esperando");
@@ -43,7 +55,6 @@ public class Queues {
         queues[t].release();
     }
 
-    // vc[t] da true si hay al menos un hilo esperando en la cola de t
     public boolean[] someOneThere() {
         boolean[] vc = new boolean[waiting.length];
         for (int t = 0; t < waiting.length; t++) {
@@ -52,7 +63,6 @@ public class Queues {
         return vc;
     }
 
-    // Despierta a todos los hilos de todas las colas (se usa al terminar la ejecución)
     public void awakeAll() {
         for (int t = 0; t < waiting.length; t++) {
             while (waiting[t] > 0) {
