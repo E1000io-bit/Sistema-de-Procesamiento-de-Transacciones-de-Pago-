@@ -3,13 +3,28 @@ package tp;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 
-
+/**
+ * Monitor de concurrencia que guía la ejecución de la red de Petri: los hilos piden disparos con
+ * {@link #fireTransition(int)} y el monitor decide cuándo puede avanzar cada uno. Es agnóstico a
+ * la red: no nombra ninguna transición concreta.
+ *
+ * <p>Usa signal and exit: el hilo que despierta a otro le deja el mutex, por eso al salir no lo
+ * libera. Ese traspaso es lo que obliga a que el {@link Mutex} sea un semáforo, sin dueño.
+ */
 public class Monitor implements MonitorInterface {
 
     private final Mutex mutex;
     private final Queues queues;
     private final PetriNet rdp;
     private final Policy policy;
+
+    /**
+     * {@code sleeping[t]}: hay un hilo durmiendo el α de {@code t} fuera del mutex. Mientras sea
+     * true, ningún otro hilo dispara {@code t} aunque ya la vea habilitada: dispara primero el que
+     * empezó a esperar, y no se le cuela el que llega justo cuando se abre la ventana.
+     * Solo se lee y se escribe con el mutex tomado.
+     */
+    private final boolean[] sleeping;
 
     /**
      * Lo pone en true finish(): cuando se completaron los invariantes pedidos o cuando se cortó
@@ -22,21 +37,21 @@ public class Monitor implements MonitorInterface {
         this.policy = policy;
         this.mutex = new Mutex();
         this.queues = new Queues(rdp.getTransitionCount());
+        this.sleeping = new boolean[rdp.getTransitionCount()];
     }
 
     @Override
     public boolean fireTransition(int transition) {
         mutex.acquire();
-        boolean k = true;
 
-        while (k) {
+        while (true) {
             // break [simulación terminada]: se completaron los invariantes, o se cortó por un error
             if (finished || rdp.isFinished()) {
                 finish();
                 return false;
             }
 
-            k = rdp.isEnable(transition);
+            boolean k = !sleeping[transition] && rdp.isEnable(transition);
 
             if (k) {
                 // [k == true]: t se puede disparar
@@ -46,16 +61,16 @@ public class Monitor implements MonitorInterface {
                     TransitionLogger.record(transition, Thread.currentThread().getName());
 
                 } catch (PlaceInvariantException e) {
-                    abort("se violo un invariante de plaza despues de disparar T" + transition);
+                    abort("Se violó un invariante de plaza después de disparar T" + transition);
                     throw e;
 
                 } catch (IOException e) {
-                    abort("no se pudo escribir el log despues de disparar T" + transition);
+                    abort("No se pudo escribir el log después de disparar T" + transition);
                     throw new UncheckedIOException(e);
                 }
 
                 boolean[] vc = queues.someOneThere();  // con hilos esperando
-                boolean[] vs = rdp.vectorEnable();
+                boolean[] vs = vsWithoutSleeping();
                 boolean[] m = and(vs, vc);
 
                 if (!isEmpty(m)) {
@@ -74,10 +89,11 @@ public class Monitor implements MonitorInterface {
             }
 
             // [k == false]: t no se puede disparar
-            if (rdp.timeToWait(transition) > 0) {
+            if (!sleeping[transition] && rdp.timeToWait(transition) > 0) {
                 // Tiene marcado pero todavía no pasó α: duerme fuera del mutex y reintenta.
                 waitTimeWindow(transition);
             } else {
+                // Sin marcado, o con otro hilo ya durmiendo el α de t: se anota y espera su turno.
                 // register(t) va antes del release(): así el próximo hilo que entre ya lo ve
                 // en someOneThere(), aunque todavía no se haya bloqueado en la cola.
                 queues.register(transition);
@@ -90,19 +106,23 @@ public class Monitor implements MonitorInterface {
                 }
                 // Lo despertó awake(t): heredó el mutex.
             }
-            k = true; // reintenta
         }
-        return false; // no se llega nunca: el loop siempre sale con return
     }
 
-    /** CÓDIGO ERRÓNEO, LA POLITICA NO DEBERÍA FILTRAR
-     * SIMPLEMENTE HACER EL CHOOSE LUEGO DE LA TRANSICION DISPARADA
-     * true si la política deja disparar t en este momento. Si la frena, el hilo va a la cola
-     * como si t no estuviera sensibilizada, y lo despiertan cuando la política lo permita.
-
-    private boolean allowedNow(int t) {
-        return rdp.vectorEnable()[t] && queues.someOneThere()[t];
-    } */
+    /**
+     * Vs sin las transiciones que tienen un hilo durmiendo su α: ese hilo ya las tiene reservadas.
+     * Si no se las saca, {@code m} puede elegir despertar a otro hilo de su cola, que solo volvería
+     * a anotarse sin que nadie recalcule {@code m}, y el despertar se gastaría en vano.
+     */
+    private boolean[] vsWithoutSleeping() {
+        boolean[] vs = rdp.vectorEnable();
+        for (int t = 0; t < vs.length; t++) {
+            if (sleeping[t]) {
+                vs[t] = false;
+            }
+        }
+        return vs;
+    }
 
     /** m = Vs AND Vc, posición por posición. */
     private boolean[] and(boolean[] vs, boolean[] vc) {
@@ -125,10 +145,13 @@ public class Monitor implements MonitorInterface {
 
     /**
      * Semántica temporal: suelta el mutex, duerme lo que le falta a t para entrar en su
-     * ventana de tiempo y vuelve a tomar el mutex.
+     * ventana de tiempo y vuelve a tomar el mutex. Marca {@code sleeping[t]} durante todo el
+     * trayecto, incluida la espera por recuperar el mutex: ahí es cuando otro hilo podría
+     * colarse.
      */
     private void waitTimeWindow(int t) {
         long ms = rdp.timeToWait(t);
+        sleeping[t] = true;
         mutex.release();
         try {
             Thread.sleep(ms);
@@ -136,6 +159,7 @@ public class Monitor implements MonitorInterface {
             Thread.currentThread().interrupt();
         }
         mutex.acquire();
+        sleeping[t] = false;
     }
 
     /**
